@@ -6,9 +6,14 @@ import 'package:image_picker/image_picker.dart';
 import 'image_review_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.onOpenScanner});
+  const HomeScreen({
+    super.key,
+    required this.onOpenScanner,
+    required this.onOpenWalkScan,
+  });
 
   final VoidCallback onOpenScanner;
+  final VoidCallback onOpenWalkScan;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -139,6 +144,18 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.teal,
             onTap: _isImporting ? null : _importImage,
             isLoading: _isImporting,
+          ),
+
+          const SizedBox(height: 12),
+
+          _ActionCard(
+            icon: Icons.directions_walk_outlined,
+            title: 'Mapeamento contínuo',
+            description:
+                'Mantenha a câmera ativa enquanto percorre o ambiente, '
+                'identificando placas automaticamente.',
+            color: Colors.deepPurple,
+            onTap: widget.onOpenWalkScan,
           ),
 
           const SizedBox(height: 28),

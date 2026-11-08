@@ -173,6 +173,27 @@ class DatabaseService {
     return rows.map((row) => Detection.fromMap(row)).toList();
   }
 
+  Future<bool> hasRecentDetection({
+    required String plate,
+    required DateTime since,
+  }) async {
+    final db = await database;
+
+    final rows = await db.rawQuery(
+      '''
+    SELECT d.id
+    FROM detections d
+    INNER JOIN plates p ON p.id = d.plate_id
+    WHERE p.plate = ?
+      AND d.captured_at >= ?
+    LIMIT 1
+    ''',
+      [plate.toUpperCase().trim(), since.toUtc().toIso8601String()],
+    );
+
+    return rows.isNotEmpty;
+  }
+
   Future<List<String>> deletePlate(int plateId) async {
     final db = await database;
 

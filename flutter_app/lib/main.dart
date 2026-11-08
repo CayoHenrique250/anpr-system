@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
 import 'screens/camera_screen.dart';
+import 'screens/scanner_screen.dart';
+import 'screens/walk_scan_screen.dart';
 import 'screens/plates_screen.dart';
+
+import 'services/plate_recognition_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,11 +26,14 @@ class AnprApp extends StatelessWidget {
 
       theme: ThemeData(
         useMaterial3: true,
+
         colorScheme: ColorScheme.fromSeed(
           seedColor: primaryColor,
           brightness: Brightness.light,
         ),
+
         scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFFF5F7FA),
           foregroundColor: Color(0xFF172B4D),
@@ -56,19 +63,44 @@ class _MainNavigationState extends State<MainNavigation> {
     });
   }
 
+  void _openSingleCapture() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const CameraScreen()));
+  }
+
+  void _openWalkScan() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const WalkScanScreen(
+          recognitionService: UnconfiguredPlateRecognitionService(),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPage() {
     switch (_selectedIndex) {
       case 0:
-        return HomeScreen(onOpenScanner: () => _selectTab(1));
+        return HomeScreen(
+          onOpenScanner: _openSingleCapture,
+          onOpenWalkScan: _openWalkScan,
+        );
 
       case 1:
-        return const CameraScreen();
+        return ScannerScreen(
+          onOpenSingleCapture: _openSingleCapture,
+          onOpenWalkScan: _openWalkScan,
+        );
 
       case 2:
         return const PlatesScreen();
 
       default:
-        return HomeScreen(onOpenScanner: () => _selectTab(1));
+        return HomeScreen(
+          onOpenScanner: _openSingleCapture,
+          onOpenWalkScan: _openWalkScan,
+        );
     }
   }
 

@@ -22,22 +22,36 @@ class PlateRepository {
     return RegExp(r'^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$').hasMatch(plate);
   }
 
-  Future<int> registerDetection({
+  Future<int?> registerDetection({
     required String plate,
     required File imageFile,
     required double confidence,
     required String source,
+    Duration? deduplicateWithin,
   }) async {
     final normalizedPlate = normalizePlate(plate);
 
     if (!isValidPlate(normalizedPlate)) {
       throw FormatException(
-        'A placa informada não possui um formato brasileiro válido.',
+        'The provided plate has an invalid Brazilian format.',
       );
     }
 
     if (confidence < 0 || confidence > 1) {
-      throw ArgumentError('A confiança deve estar entre 0 e 1.');
+      throw ArgumentError('Confidence must be between 0 and 1.');
+    }
+
+    final capturedAt = DateTime.now();
+
+    if (deduplicateWithin != null) {
+      final alreadyRegistered = await _database.hasRecentDetection(
+        plate: normalizedPlate,
+        since: capturedAt.subtract(deduplicateWithin),
+      );
+
+      if (alreadyRegistered) {
+        return null;
+      }
     }
 
     final savedImagePath = await _storage.saveImage(
@@ -51,13 +65,12 @@ class PlateRepository {
         imagePath: savedImagePath,
         confidence: confidence,
         source: source,
-        capturedAt: DateTime.now(),
+        capturedAt: capturedAt,
       );
 
       return detectionId;
     } catch (error) {
       await _storage.deleteImages([savedImagePath]);
-
       rethrow;
     }
   }
