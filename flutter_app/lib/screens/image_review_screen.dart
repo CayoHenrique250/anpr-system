@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-class ImageReviewScreen extends StatelessWidget {
+import '../services/plate_repository.dart';
+
+class ImageReviewScreen extends StatefulWidget {
   const ImageReviewScreen({
     super.key,
     required this.imageFile,
@@ -12,15 +15,48 @@ class ImageReviewScreen extends StatelessWidget {
   final File imageFile;
   final String origin;
 
-  void _showIntegrationMessage(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Imagem carregada. A integração com a API Python '
-          'será implementada na próxima etapa.',
-        ),
-      ),
-    );
+  @override
+  State<ImageReviewScreen> createState() => _ImageReviewScreenState();
+}
+
+class _ImageReviewScreenState extends State<ImageReviewScreen> {
+  bool _isSaving = false;
+
+  Future<void> _simulateRecognition() async {
+    if (_isSaving) return;
+
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      await PlateRepository.instance.registerDetection(
+        plate: 'ABC1D23',
+        imageFile: widget.imageFile,
+        confidence: 0.96,
+        source: widget.origin,
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Detecção de teste salva com sucesso!')),
+      );
+
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao salvar detecção: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
   }
 
   @override
@@ -43,7 +79,7 @@ class ImageReviewScreen extends StatelessWidget {
               const SizedBox(height: 8),
 
               Text(
-                'Origem: $origin',
+                'Origem: ${widget.origin}',
                 style: const TextStyle(color: Colors.grey),
               ),
 
@@ -59,7 +95,7 @@ class ImageReviewScreen extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
 
                   child: Image.file(
-                    imageFile,
+                    widget.imageFile,
                     fit: BoxFit.contain,
 
                     errorBuilder: (context, error, stackTrace) {
@@ -77,25 +113,55 @@ class ImageReviewScreen extends StatelessWidget {
               const SizedBox(height: 20),
 
               FilledButton.icon(
-                onPressed: () {
-                  _showIntegrationMessage(context);
-                },
+                onPressed: _isSaving
+                    ? null
+                    : () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'A API Python ainda não está integrada.',
+                            ),
+                          ),
+                        );
+                      },
 
                 icon: const Icon(Icons.document_scanner),
 
-                label: const Text('Preparar para reconhecimento'),
+                label: const Text('Reconhecer placa'),
 
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),
                 ),
               ),
 
+              if (kDebugMode) ...[
+                const SizedBox(height: 12),
+
+                OutlinedButton.icon(
+                  onPressed: _isSaving ? null : _simulateRecognition,
+
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.bug_report_outlined),
+
+                  label: Text(
+                    _isSaving ? 'Salvando...' : 'Teste: simular placa ABC1D23',
+                  ),
+
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                ),
+              ],
+
               const SizedBox(height: 10),
 
               OutlinedButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                },
+                onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
 
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
