@@ -5,11 +5,8 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-
-# Caminho do diretório atual (python/detector)
 BASE_DIR = Path(__file__).resolve().parent
 
-# Caminho do modelo treinado
 MODEL_PATH = BASE_DIR / "best.pt"
 
 
@@ -26,10 +23,12 @@ class PlateDetector:
     def __init__(
         self,
         model_path: Union[str, Path] = MODEL_PATH,
-        confidence: float = 0.25
+        confidence: float = 0.25,
+        imgsz: int = 640
     ):
         self.model_path = Path(model_path)
         self.confidence = confidence
+        self.imgsz = imgsz
 
         if not self.model_path.exists():
             raise FileNotFoundError(
@@ -66,6 +65,7 @@ class PlateDetector:
         results = self.model.predict(
             source=original,
             conf=self.confidence,
+            imgsz=self.imgsz,
             verbose=False
         )
 
@@ -126,11 +126,14 @@ class PlateDetector:
         return detections[0]
 
 
-def detect_plate(image, confidence=0.25):
+def detect_plate(image, confidence=0.25, imgsz=640):
     """
     Função simplificada para integração com outros módulos.
+
+    Use imgsz=1280 para fotos em que a placa ocupa poucos pixels
+    (veículo distante).
     """
-    detector = PlateDetector(confidence=confidence)
+    detector = PlateDetector(confidence=confidence, imgsz=imgsz)
     return detector.detect_one(image)
 
 
@@ -154,9 +157,19 @@ if __name__ == "__main__":
         help="Confiança mínima da detecção"
     )
 
+    parser.add_argument(
+        "--imgsz",
+        type=int,
+        default=640,
+        help="Tamanho da imagem na inferência (use 1280 para placas distantes)"
+    )
+
     args = parser.parse_args()
 
-    detector = PlateDetector(confidence=args.confidence)
+    detector = PlateDetector(
+        confidence=args.confidence,
+        imgsz=args.imgsz
+    )
 
     result = detector.detect_one(args.image)
 
