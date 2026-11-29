@@ -4,7 +4,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from detector.predict import PlateDetector
 
 
-app = FastAPI(title="ANPR API", version="0.1.0")
+app = FastAPI(title="ANPR API", version="0.2.0")
 
 ALLOWED_TYPES = {"image/jpeg", "image/png"}
 detector = PlateDetector(confidence=0.25, imgsz=640)
@@ -29,17 +29,24 @@ async def recognize(image: UploadFile = File(...)):
     plates = detector.detect(img)
 
     if not plates:
-        return {"status": "no_plate", "detections": []}
+        return {
+            "status": "no_plate",
+            "recognition_stage": "detection_only",
+            "detections": [],
+        }
 
     detections = []
     for plate in plates:
         c = plate["coordinates"]
         detections.append(
             {
-                "plate": "ABC1D23",  # Mock: OCR not integrated yet
+                "plate": "ABC1D23",
                 "confidence": round(plate["confidence"], 4),
+                "detection_confidence": round(plate["confidence"], 4),
+                "ocr_confidence": None,
                 "valid_format": True,
                 "needs_confirmation": True,
+                "is_placeholder": True,
                 "bbox": {
                     "x": round(c["x1"] / width, 4),
                     "y": round(c["y1"] / height, 4),
@@ -49,4 +56,9 @@ async def recognize(image: UploadFile = File(...)):
             }
         )
 
-    return {"status": "success", "detections": detections}
+    return {
+        "status": "success",
+        "recognition_stage": "detection_only",
+        "message": "Plate detection is active; OCR has not been integrated yet.",
+        "detections": detections,
+    }

@@ -20,17 +20,14 @@ class DatabaseService {
 
   Future<Database> _initializeDatabase() async {
     final databasesPath = await getDatabasesPath();
-
     final databasePath = p.join(databasesPath, 'anpr_mobile.db');
 
     return openDatabase(
       databasePath,
-      version: 1,
-
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
-
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE plates (
@@ -47,9 +44,9 @@ class DatabaseService {
             plate_id INTEGER NOT NULL,
             image_path TEXT NOT NULL,
             confidence REAL NOT NULL,
+            confidence_type TEXT NOT NULL DEFAULT 'detection',
             source TEXT NOT NULL,
             captured_at TEXT NOT NULL,
-
             FOREIGN KEY (plate_id)
               REFERENCES plates(id)
               ON DELETE CASCADE
@@ -66,6 +63,14 @@ class DatabaseService {
           ON plates(plate)
         ''');
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''
+            ALTER TABLE detections
+            ADD COLUMN confidence_type TEXT NOT NULL DEFAULT 'detection'
+          ''');
+        }
+      },
     );
   }
 
@@ -73,6 +78,7 @@ class DatabaseService {
     required String plate,
     required String imagePath,
     required double confidence,
+    String confidenceType = 'detection',
     required String source,
     required DateTime capturedAt,
   }) async {
@@ -113,6 +119,7 @@ class DatabaseService {
         'plate_id': plateId,
         'image_path': imagePath,
         'confidence': confidence,
+        'confidence_type': confidenceType,
         'source': source,
         'captured_at': date,
       });
@@ -123,7 +130,6 @@ class DatabaseService {
 
   Future<List<Plate>> getPlates({String search = ''}) async {
     final db = await database;
-
     final normalizedSearch = search.trim().toUpperCase();
 
     final rows = await db.rawQuery(
@@ -134,7 +140,6 @@ class DatabaseService {
         p.first_seen,
         p.last_seen,
         COUNT(d.id) AS total_detections,
-
         (
           SELECT d2.image_path
           FROM detections d2
@@ -142,16 +147,10 @@ class DatabaseService {
           ORDER BY d2.captured_at DESC, d2.id DESC
           LIMIT 1
         ) AS latest_image_path
-
       FROM plates p
-
-      LEFT JOIN detections d
-        ON d.plate_id = p.id
-
+      LEFT JOIN detections d ON d.plate_id = p.id
       WHERE p.plate LIKE ?
-
       GROUP BY p.id
-
       ORDER BY p.last_seen DESC
       ''',
       ['%$normalizedSearch%'],
@@ -181,13 +180,12 @@ class DatabaseService {
 
     final rows = await db.rawQuery(
       '''
-    SELECT d.id
-    FROM detections d
-    INNER JOIN plates p ON p.id = d.plate_id
-    WHERE p.plate = ?
-      AND d.captured_at >= ?
-    LIMIT 1
-    ''',
+      SELECT d.id
+      FROM detections d
+      INNER JOIN plates p ON p.id = d.plate_id
+      WHERE p.plate = ? AND d.captured_at >= ?
+      LIMIT 1
+      ''',
       [plate.toUpperCase().trim(), since.toUtc().toIso8601String()],
     );
 

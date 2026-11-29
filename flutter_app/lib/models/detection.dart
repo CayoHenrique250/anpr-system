@@ -3,6 +3,7 @@ class Detection {
   final int plateId;
   final String imagePath;
   final double confidence;
+  final String confidenceType;
   final String source;
   final DateTime capturedAt;
 
@@ -11,6 +12,7 @@ class Detection {
     required this.plateId,
     required this.imagePath,
     required this.confidence,
+    required this.confidenceType,
     required this.source,
     required this.capturedAt,
   });
@@ -21,6 +23,7 @@ class Detection {
       plateId: map['plate_id'] as int,
       imagePath: map['image_path'] as String,
       confidence: (map['confidence'] as num).toDouble(),
+      confidenceType: map['confidence_type'] as String? ?? 'detection',
       source: map['source'] as String,
       capturedAt: DateTime.parse(map['captured_at'] as String),
     );

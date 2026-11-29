@@ -5,10 +5,13 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/camera_overlay.dart';
+import '../services/plate_recognition_service.dart';
 import 'image_review_screen.dart';
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key});
+  const CameraScreen({super.key, required this.recognitionService});
+
+  final PlateRecognitionService recognitionService;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -182,6 +185,7 @@ class _CameraScreenState extends State<CameraScreen>
           builder: (_) => ImageReviewScreen(
             imageFile: File(picture.path),
             origin: 'Câmera',
+            recognitionService: widget.recognitionService,
           ),
         ),
       );

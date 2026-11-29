@@ -4,14 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'image_review_screen.dart';
+import '../services/plate_recognition_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.onOpenScanner,
     required this.onOpenWalkScan,
+    required this.recognitionService,
   });
 
+  final PlateRecognitionService recognitionService;
   final VoidCallback onOpenScanner;
   final VoidCallback onOpenWalkScan;
 
@@ -44,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => ImageReviewScreen(
             imageFile: File(selectedImage.path),
             origin: 'Galeria',
+            recognitionService: widget.recognitionService,
           ),
         ),
       );

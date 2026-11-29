@@ -1,8 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter/foundation.dart';
 
 class ImageStorageService {
   ImageStorageService._();
@@ -19,7 +19,11 @@ class ImageStorageService {
 
     final safePlate = plate.toUpperCase().trim();
 
-    if (!RegExp(r'^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$').hasMatch(safePlate)) {
+    final validPlate = RegExp(
+      r'^(?:[A-Z]{3}[0-9]{4}|[A-Z]{3}[0-9][A-Z][0-9]{2})$',
+    ).hasMatch(safePlate);
+
+    if (!validPlate) {
       throw FormatException('Formato de placa inválido.');
     }
 
@@ -33,8 +37,7 @@ class ImageStorageService {
 
     final originalExtension = p.extension(source.path).toLowerCase();
 
-    final extension =
-        {'.jpg', '.jpeg', '.png', '.webp'}.contains(originalExtension)
+    final extension = {'.jpg', '.jpeg', '.png'}.contains(originalExtension)
         ? originalExtension
         : '.jpg';
 
@@ -58,10 +61,7 @@ class ImageStorageService {
           await file.delete();
         }
       } on FileSystemException catch (error) {
-        debugPrint(
-          'Não foi possível excluir a imagem '
-          '$imagePath: $error',
-        );
+        debugPrint('Não foi possível excluir a imagem $imagePath: $error');
       }
     }
   }

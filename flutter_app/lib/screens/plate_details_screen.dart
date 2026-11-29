@@ -196,7 +196,9 @@ class _PlateDetailsScreenState extends State<PlateDetailsScreen> {
                   const SizedBox(height: 7),
 
                   Text(
-                    'Confiança: ${(detection.confidence * 100).toStringAsFixed(1)}%',
+                    detection.confidenceType == 'manual'
+                        ? 'Placa confirmada manualmente'
+                        : '${detection.confidenceType == 'ocr' ? 'Confiança do OCR' : 'Confiança da localização'}: ${(detection.confidence * 100).toStringAsFixed(1)}%',
                     style: const TextStyle(color: Color(0xFF667085)),
                   ),
 

@@ -19,7 +19,9 @@ class PlateRepository {
   static bool isValidPlate(String value) {
     final plate = normalizePlate(value);
 
-    return RegExp(r'^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$').hasMatch(plate);
+    return RegExp(
+      r'^(?:[A-Z]{3}[0-9]{4}|[A-Z]{3}[0-9][A-Z][0-9]{2})$',
+    ).hasMatch(plate);
   }
 
   Future<int?> registerDetection({
@@ -27,18 +29,25 @@ class PlateRepository {
     required File imageFile,
     required double confidence,
     required String source,
+    String confidenceType = 'detection',
     Duration? deduplicateWithin,
   }) async {
     final normalizedPlate = normalizePlate(plate);
 
     if (!isValidPlate(normalizedPlate)) {
       throw FormatException(
-        'The provided plate has an invalid Brazilian format.',
+        'A placa informada não possui um formato brasileiro válido.',
       );
     }
 
     if (confidence < 0 || confidence > 1) {
-      throw ArgumentError('Confidence must be between 0 and 1.');
+      throw ArgumentError('A confiança deve estar entre 0 e 1.');
+    }
+
+    const allowedConfidenceTypes = {'detection', 'ocr', 'manual'};
+
+    if (!allowedConfidenceTypes.contains(confidenceType)) {
+      throw ArgumentError('Tipo de confiança inválido.');
     }
 
     final capturedAt = DateTime.now();
@@ -64,6 +73,7 @@ class PlateRepository {
         plate: normalizedPlate,
         imagePath: savedImagePath,
         confidence: confidence,
+        confidenceType: confidenceType,
         source: source,
         capturedAt: capturedAt,
       );

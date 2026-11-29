@@ -23,7 +23,7 @@ class _WalkScanScreenState extends State<WalkScanScreen>
   static const Duration _scanInterval = Duration(seconds: 2);
   static const Duration _duplicateWindow = Duration(seconds: 30);
 
-  static const double _minimumConfidence = 0.90;
+  static const double _minimumOcrConfidence = 0.90;
 
   CameraController? _controller;
 
@@ -222,6 +222,7 @@ class _WalkScanScreenState extends State<WalkScanScreen>
       int duplicates = 0;
       int uncertain = 0;
       int invalid = 0;
+      int placeholders = 0;
 
       final List<String> newlySaved = [];
 
@@ -235,7 +236,16 @@ class _WalkScanScreenState extends State<WalkScanScreen>
           continue;
         }
 
-        if (result.confidence < _minimumConfidence) {
+        // The current backend only detects plate regions and returns a
+        // placeholder text. Never save it as an automatic recognition.
+        if (result.isPlaceholder) {
+          placeholders++;
+          continue;
+        }
+
+        if (!result.canBeRegisteredAutomatically ||
+            result.ocrConfidence == null ||
+            result.ocrConfidence! < _minimumOcrConfidence) {
           uncertain++;
           continue;
         }
@@ -243,7 +253,8 @@ class _WalkScanScreenState extends State<WalkScanScreen>
         final detectionId = await PlateRepository.instance.registerDetection(
           plate: plate,
           imageFile: temporaryImage,
-          confidence: result.confidence,
+          confidence: result.ocrConfidence!,
+          confidenceType: 'ocr',
           source: 'Mapeamento contínuo',
           deduplicateWithin: _duplicateWindow,
         );
@@ -275,10 +286,13 @@ class _WalkScanScreenState extends State<WalkScanScreen>
           _statusMessage = saved == 1
               ? '1 nova detecção foi salva.'
               : '$saved novas detecções foram salvas.';
+        } else if (placeholders > 0) {
+          _statusMessage =
+              'A API localizou regiões de placas, mas o OCR ainda não está integrado. Nenhum texto demonstrativo foi salvo.';
         } else if (uncertain > 0) {
           _statusMessage = uncertain == 1
-              ? '1 leitura com baixa confiança não foi salva.'
-              : '$uncertain leituras com baixa confiança não foram salvas.';
+              ? '1 leitura precisa de conferência manual e não foi salva.'
+              : '$uncertain leituras precisam de conferência manual e não foram salvas.';
         } else if (duplicates > 0) {
           _statusMessage =
               'As placas já mapeadas recentemente foram ignoradas.';
@@ -292,7 +306,8 @@ class _WalkScanScreenState extends State<WalkScanScreen>
     } catch (error) {
       if (mounted && _isScanning) {
         setState(() {
-          _statusMessage = 'Recognition error: $error';
+          _statusMessage =
+              'Não foi possível processar a imagem. Verifique a conexão com a API.';
         });
       }
     } finally {
