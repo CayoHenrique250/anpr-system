@@ -5,6 +5,7 @@ import 'screens/home_screen.dart';
 import 'screens/plates_screen.dart';
 import 'screens/scanner_screen.dart';
 import 'screens/walk_scan_screen.dart';
+
 import 'services/plate_recognition_service.dart';
 
 void main() {
@@ -59,11 +60,18 @@ class _MainNavigationState extends State<MainNavigation> {
     });
   }
 
+  void _openPlates() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _selectTab(2);
+  }
+
   void _openSingleCapture() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            CameraScreen(recognitionService: widget.recognitionService),
+        builder: (_) => CameraScreen(
+          recognitionService: widget.recognitionService,
+          onOpenPlates: _openPlates,
+        ),
       ),
     );
   }
@@ -71,8 +79,10 @@ class _MainNavigationState extends State<MainNavigation> {
   void _openWalkScan() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            WalkScanScreen(recognitionService: widget.recognitionService),
+        builder: (_) => WalkScanScreen(
+          recognitionService: widget.recognitionService,
+          onOpenPlates: _openPlates,
+        ),
       ),
     );
   }
@@ -83,19 +93,24 @@ class _MainNavigationState extends State<MainNavigation> {
         return HomeScreen(
           onOpenScanner: _openSingleCapture,
           onOpenWalkScan: _openWalkScan,
+          onOpenPlates: _openPlates,
           recognitionService: widget.recognitionService,
         );
+
       case 1:
         return ScannerScreen(
           onOpenSingleCapture: _openSingleCapture,
           onOpenWalkScan: _openWalkScan,
         );
+
       case 2:
         return const PlatesScreen();
+
       default:
         return HomeScreen(
           onOpenScanner: _openSingleCapture,
           onOpenWalkScan: _openWalkScan,
+          onOpenPlates: _openPlates,
           recognitionService: widget.recognitionService,
         );
     }

@@ -6,7 +6,7 @@ class ApiConfig {
     defaultValue: '',
   );
 
-  static const Duration requestTimeout = Duration(seconds: 90);
+  static const Duration requestTimeout = Duration(seconds: 120);
 
   static String get normalizedBaseUrl {
     return baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
@@ -18,4 +18,9 @@ class ApiConfig {
       Uri.parse('$normalizedBaseUrl/v1/recognitions');
 
   static Uri get healthUri => Uri.parse('$normalizedBaseUrl/health');
+
+  static Uri get detectionUri => Uri.parse('$normalizedBaseUrl/v1/detections');
+
+  static Uri get ocrBatchUri =>
+      Uri.parse('$normalizedBaseUrl/v1/recognitions/ocr-batch');
 }

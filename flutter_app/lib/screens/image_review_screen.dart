@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../models/plate_recognition_result.dart';
 import '../services/plate_recognition_service.dart';
 import '../services/plate_repository.dart';
+import '../widgets/camera_overlay.dart';
 
 class ImageReviewScreen extends StatefulWidget {
   const ImageReviewScreen({
@@ -12,11 +14,15 @@ class ImageReviewScreen extends StatefulWidget {
     required this.imageFile,
     required this.origin,
     required this.recognitionService,
+    required this.onOpenPlates,
+    this.capturedAt,
   });
 
   final File imageFile;
   final String origin;
   final PlateRecognitionService recognitionService;
+  final VoidCallback onOpenPlates;
+  final DateTime? capturedAt;
 
   @override
   State<ImageReviewScreen> createState() => _ImageReviewScreenState();
@@ -47,6 +53,29 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
   String? _recognitionError;
 
   List<_ReviewItem> _reviewItems = [];
+  late final Future<Size> _imageSizeFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _imageSizeFuture = _loadImageSize();
+  }
+
+  Future<Size> _loadImageSize() async {
+    final bytes = await widget.imageFile.readAsBytes();
+    final codec = await ui.instantiateImageCodec(bytes);
+    try {
+      final frame = await codec.getNextFrame();
+      final size = Size(
+        frame.image.width.toDouble(),
+        frame.image.height.toDouble(),
+      );
+      frame.image.dispose();
+      return size;
+    } finally {
+      codec.dispose();
+    }
+  }
 
   @override
   void dispose() {
@@ -64,11 +93,16 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
       return;
     }
 
+    for (final item in _reviewItems) {
+      item.dispose();
+    }
+
     setState(() {
       _isRecognizing = true;
       _recognitionError = null;
       _hasAnalyzed = false;
       _noPlatesFound = false;
+      _reviewItems = [];
     });
 
     try {
@@ -132,6 +166,9 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
         confidence: confidence,
         confidenceType: isManualConfirmation ? 'manual' : 'ocr',
         source: widget.origin,
+        plateCropBytes: item.result.plateCropBytes,
+        boundingBox: item.result.boundingBox,
+        capturedAt: widget.capturedAt,
       );
 
       if (!mounted) return;
@@ -146,6 +183,14 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
       });
 
       _showMessage('Placa $plate salva com sucesso.');
+
+      final allDetectionsSaved =
+          _reviewItems.isNotEmpty &&
+          _reviewItems.every((entry) => entry.isSaved);
+      if (allDetectionsSaved) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) widget.onOpenPlates();
+      }
     } catch (error) {
       if (!mounted) return;
       _showMessage('Não foi possível salvar a placa: $error');
@@ -168,6 +213,7 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
 
   Widget _buildDetectionCard(_ReviewItem item, int index) {
     final result = item.result;
+    final ocrAlternatives = result.ocrAlternatives.join(' / ');
 
     return Card(
       elevation: 0,
@@ -185,7 +231,27 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
               'Placa detectada ${index + 1}',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 10),
+            if (result.plateCropBytes != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                height: 76,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF2F4F7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Image.memory(
+                  result.plateCropBytes!,
+                  width: double.infinity,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, error, stackTrace) => const Center(
+                    child: Text('Não foi possível exibir o recorte da placa.'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ] else
+              const SizedBox(height: 10),
             if (result.isPlaceholder) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -194,8 +260,8 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Text(
-                  'O detector localizou uma região de placa, mas o OCR ainda não está integrado. '
-                  'O texto retornado pela API é demonstrativo. Digite os caracteres reais '
+                  'O detector localizou uma região de placa, mas o OCR não forneceu uma leitura utilizável. '
+                  'Confira a fotografia e digite os caracteres reais '
                   'observando a fotografia antes de salvar.',
                   style: TextStyle(
                     color: Color(0xFF8A4B08),
@@ -205,9 +271,22 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+            ] else if (result.ocrError || result.plate.isEmpty) ...[
+              const Text(
+                'A região da placa foi localizada, mas não foi possível ler os caracteres. Confira a fotografia e informe a placa manualmente.',
+                style: TextStyle(color: Color(0xFF8A4B08), fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+            ] else if (result.ocrAmbiguous) ...[
+              Text(
+                'O OCR encontrou leituras diferentes: '
+                '$ocrAlternatives. Confira a fotografia e confirme os caracteres corretos.',
+                style: const TextStyle(color: Color(0xFF8A4B08), fontSize: 12),
+              ),
+              const SizedBox(height: 10),
             ] else if (result.needsConfirmation) ...[
               const Text(
-                'Confira os caracteres reconhecidos e corrija se necessário.',
+                'A leitura precisa de confirmação. Confira os caracteres e corrija se necessário.',
                 style: TextStyle(color: Color(0xFF8A4B08), fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -290,27 +369,47 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
               style: const TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 18),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                color: Colors.black,
-                constraints: const BoxConstraints(maxHeight: 300),
-                child: Image.file(
-                  widget.imageFile,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const SizedBox(
-                      height: 180,
-                      child: Center(
-                        child: Text(
-                          'Não foi possível exibir a imagem.',
-                          style: TextStyle(color: Colors.white),
+            FutureBuilder<Size>(
+              future: _imageSizeFuture,
+              builder: (context, snapshot) {
+                final detections = _reviewItems
+                    .map((item) => item.result)
+                    .where((result) => result.boundingBox != null)
+                    .toList(growable: false);
+
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 280,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Container(color: Colors.black),
+                        Image.file(
+                          widget.imageFile,
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) {
+                            return const Center(
+                              child: Text(
+                                'Não foi possível exibir a imagem.',
+                                style: TextStyle(color: Colors.white),
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                        if (snapshot.hasData && detections.isNotEmpty)
+                          CameraOverlay(
+                            boundingBoxes: detections
+                                .map((result) => result.boundingBox!)
+                                .toList(growable: false),
+                            sourceImageSize: snapshot.data!,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 18),
             FilledButton.icon(
@@ -362,8 +461,8 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
             if (placeholderDetected) ...[
               const SizedBox(height: 16),
               const Text(
-                'Atenção: o backend atual ainda realiza somente a detecção da região da placa. '
-                'O OCR não está integrado e os textos retornados são demonstrativos.',
+                'Atenção: uma ou mais regiões foram localizadas, mas o OCR não forneceu caracteres confiáveis. '
+                'Confira os caracteres na fotografia antes de salvar.',
                 style: TextStyle(
                   color: Color(0xFF8A4B08),
                   fontSize: 12,
@@ -387,6 +486,17 @@ class _ImageReviewScreenState extends State<ImageReviewScreen> {
             ],
             if (_hasAnalyzed && _reviewItems.isEmpty && !_noPlatesFound)
               const SizedBox.shrink(),
+            if (_reviewItems.any((item) => item.isSaved)) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _isRecognizing ? null : widget.onOpenPlates,
+                icon: const Icon(Icons.directions_car_outlined),
+                label: const Text('Ver placas mapeadas'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: _isRecognizing

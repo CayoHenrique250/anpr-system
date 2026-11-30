@@ -1,6 +1,8 @@
 fastapi
 uvicorn[standard]
 python-multipart
-ultralytics
+ultralytics==8.4.222
 opencv-python
-numpy
+numpy<2.4
+paddlepaddle==3.2.0
+paddleocr==3.7.0

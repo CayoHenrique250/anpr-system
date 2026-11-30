@@ -4,14 +4,18 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
-import '../widgets/camera_overlay.dart';
 import '../services/plate_recognition_service.dart';
 import 'image_review_screen.dart';
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key, required this.recognitionService});
+  const CameraScreen({
+    super.key,
+    required this.recognitionService,
+    required this.onOpenPlates,
+  });
 
   final PlateRecognitionService recognitionService;
+  final VoidCallback onOpenPlates;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -174,6 +178,7 @@ class _CameraScreenState extends State<CameraScreen>
     });
 
     try {
+      final capturedAt = DateTime.now();
       final XFile picture = await controller.takePicture();
 
       await controller.pausePreview();
@@ -186,6 +191,8 @@ class _CameraScreenState extends State<CameraScreen>
             imageFile: File(picture.path),
             origin: 'Câmera',
             recognitionService: widget.recognitionService,
+            onOpenPlates: widget.onOpenPlates,
+            capturedAt: capturedAt,
           ),
         ),
       );
@@ -289,8 +296,6 @@ class _CameraScreenState extends State<CameraScreen>
       fit: StackFit.expand,
       children: [
         CameraPreview(controller),
-
-        const CameraOverlay(),
 
         Positioned(
           bottom: 20,

@@ -277,3 +277,8 @@ For Flutter changes:
 ## Privacy
 
 Plate images and timestamps must be handled carefully. Use only images the project is authorized to process. Do not commit real plate photographs, local database files, or identifiable sample data to Git. Keep stored images in app-private storage and provide a deletion path. Review the project's privacy and data-retention requirements before any real-world deployment.
+## Recognition API and plate overlay
+
+The Flutter client sends JPEG, PNG, or WebP images to `POST /v1/recognitions` using the multipart field `image`. The API returns normalized `bbox` coordinates for each detected plate. The app draws a green rectangle only when a detection with valid bounding-box coordinates is returned; there is no permanent centered green frame. In continuous mode, the overlay represents the most recently analyzed camera capture, so it can lag behind the live preview while the request is processed.
+
+For local Android testing, start the API on the computer with `--host 0.0.0.0`, then run Flutter with `--dart-define=API_BASE_URL=http://<COMPUTER-IP>:8000`. Keep the phone and computer on the same trusted Wi-Fi network.

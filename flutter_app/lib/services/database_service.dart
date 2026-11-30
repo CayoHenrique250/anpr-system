@@ -2,6 +2,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/detection.dart';
+import '../models/plate_detection_candidate.dart';
+import '../models/plate_recognition_result.dart';
 import '../models/plate.dart';
 
 class DatabaseService {
@@ -24,7 +26,7 @@ class DatabaseService {
 
     return openDatabase(
       databasePath,
-      version: 2,
+      version: 4,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -45,6 +47,11 @@ class DatabaseService {
             image_path TEXT NOT NULL,
             confidence REAL NOT NULL,
             confidence_type TEXT NOT NULL DEFAULT 'detection',
+            plate_crop_path TEXT,
+            bbox_x REAL,
+            bbox_y REAL,
+            bbox_width REAL,
+            bbox_height REAL,
             source TEXT NOT NULL,
             captured_at TEXT NOT NULL,
             FOREIGN KEY (plate_id)
@@ -62,6 +69,8 @@ class DatabaseService {
           CREATE INDEX idx_plates_plate
           ON plates(plate)
         ''');
+
+        await _createScanTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -70,8 +79,228 @@ class DatabaseService {
             ADD COLUMN confidence_type TEXT NOT NULL DEFAULT 'detection'
           ''');
         }
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE detections ADD COLUMN plate_crop_path TEXT',
+          );
+          await db.execute('ALTER TABLE detections ADD COLUMN bbox_x REAL');
+          await db.execute('ALTER TABLE detections ADD COLUMN bbox_y REAL');
+          await db.execute('ALTER TABLE detections ADD COLUMN bbox_width REAL');
+          await db.execute(
+            'ALTER TABLE detections ADD COLUMN bbox_height REAL',
+          );
+        }
+        if (oldVersion < 4) {
+          await _createScanTables(db);
+        }
       },
     );
+  }
+
+  Future<void> _createScanTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS scan_captures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        image_path TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending_ocr'
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS plate_candidates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        capture_id INTEGER NOT NULL,
+        candidate_index INTEGER NOT NULL,
+        bbox_x REAL NOT NULL,
+        bbox_y REAL NOT NULL,
+        bbox_width REAL NOT NULL,
+        bbox_height REAL NOT NULL,
+        detection_confidence REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        recognized_plate TEXT,
+        ocr_confidence REAL,
+        error_message TEXT,
+        FOREIGN KEY (capture_id)
+          REFERENCES scan_captures(id)
+          ON DELETE CASCADE,
+        UNIQUE(capture_id, candidate_index)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_scan_captures_status
+      ON scan_captures(status)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_plate_candidates_capture_status
+      ON plate_candidates(capture_id, status)
+    ''');
+  }
+
+  Future<int> insertScanCapture({
+    required String sessionId,
+    required String imagePath,
+    required DateTime capturedAt,
+    required List<PlateDetectionCandidate> candidates,
+  }) async {
+    if (candidates.isEmpty) {
+      throw ArgumentError(
+        'A scan capture must contain at least one candidate.',
+      );
+    }
+
+    final db = await database;
+    return db.transaction((txn) async {
+      final captureId = await txn.insert('scan_captures', {
+        'session_id': sessionId,
+        'image_path': imagePath,
+        'captured_at': capturedAt.toUtc().toIso8601String(),
+        'status': 'pending_ocr',
+      });
+
+      for (final candidate in candidates) {
+        await txn.insert('plate_candidates', {
+          'capture_id': captureId,
+          'candidate_index': candidate.candidateIndex,
+          'bbox_x': candidate.boundingBox.x,
+          'bbox_y': candidate.boundingBox.y,
+          'bbox_width': candidate.boundingBox.width,
+          'bbox_height': candidate.boundingBox.height,
+          'detection_confidence': candidate.detectionConfidence,
+          'status': 'pending',
+        });
+      }
+      return captureId;
+    });
+  }
+
+  Future<List<PendingScanCapture>> getPendingScanCaptures() async {
+    final db = await database;
+    final captureRows = await db.query(
+      'scan_captures',
+      where: "status = 'pending_ocr'",
+      orderBy: 'captured_at ASC, id ASC',
+    );
+
+    final captures = <PendingScanCapture>[];
+    for (final row in captureRows) {
+      final captureId = row['id'] as int;
+      final candidateRows = await db.query(
+        'plate_candidates',
+        where: "capture_id = ? AND status = 'pending'",
+        whereArgs: [captureId],
+        orderBy: 'candidate_index ASC',
+      );
+
+      if (candidateRows.isEmpty) continue;
+
+      captures.add(
+        PendingScanCapture(
+          id: captureId,
+          sessionId: row['session_id'] as String,
+          imagePath: row['image_path'] as String,
+          capturedAt: DateTime.parse(row['captured_at'] as String),
+          candidates: candidateRows
+              .map((candidate) => PendingPlateCandidate.fromMap(candidate))
+              .toList(growable: false),
+        ),
+      );
+    }
+    return captures;
+  }
+
+  Future<int> getPendingOcrCandidateCount() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT COUNT(pc.id) AS total
+      FROM plate_candidates pc
+      INNER JOIN scan_captures sc ON sc.id = pc.capture_id
+      WHERE sc.status = 'pending_ocr' AND pc.status = 'pending'
+    ''');
+    return (rows.first['total'] as num).toInt();
+  }
+
+  Future<int> getReviewCandidateCount() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT COUNT(id) AS total
+      FROM plate_candidates
+      WHERE status IN ('review', 'error')
+    ''');
+    return (rows.first['total'] as num).toInt();
+  }
+
+  Future<void> updatePlateCandidate({
+    required int candidateId,
+    required String status,
+    String? recognizedPlate,
+    double? ocrConfidence,
+    String? errorMessage,
+  }) async {
+    const allowed = {'saved', 'duplicate', 'review', 'error'};
+    if (!allowed.contains(status)) {
+      throw ArgumentError('Invalid plate candidate status: $status');
+    }
+    final db = await database;
+    await db.update(
+      'plate_candidates',
+      {
+        'status': status,
+        'recognized_plate': recognizedPlate,
+        'ocr_confidence': ocrConfidence,
+        'error_message': errorMessage,
+      },
+      where: 'id = ?',
+      whereArgs: [candidateId],
+    );
+  }
+
+  Future<String?> finalizeScanCapture(int captureId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'plate_candidates',
+        columns: ['status'],
+        where: 'capture_id = ?',
+        whereArgs: [captureId],
+      );
+
+      final hasReview = rows.any(
+        (row) =>
+            row['status'] == 'review' ||
+            row['status'] == 'error' ||
+            row['status'] == 'pending',
+      );
+
+      if (hasReview) {
+        await txn.update(
+          'scan_captures',
+          {'status': 'review_pending'},
+          where: 'id = ?',
+          whereArgs: [captureId],
+        );
+        return null;
+      }
+
+      final capture = await txn.query(
+        'scan_captures',
+        columns: ['image_path'],
+        where: 'id = ?',
+        whereArgs: [captureId],
+        limit: 1,
+      );
+      if (capture.isEmpty) return null;
+      final imagePath = capture.first['image_path'] as String;
+      await txn.delete(
+        'scan_captures',
+        where: 'id = ?',
+        whereArgs: [captureId],
+      );
+      return imagePath;
+    });
   }
 
   Future<int> insertDetection({
@@ -79,6 +308,8 @@ class DatabaseService {
     required String imagePath,
     required double confidence,
     String confidenceType = 'detection',
+    String? plateCropPath,
+    PlateBoundingBox? boundingBox,
     required String source,
     required DateTime capturedAt,
   }) async {
@@ -120,6 +351,11 @@ class DatabaseService {
         'image_path': imagePath,
         'confidence': confidence,
         'confidence_type': confidenceType,
+        'plate_crop_path': plateCropPath,
+        'bbox_x': boundingBox?.x,
+        'bbox_y': boundingBox?.y,
+        'bbox_width': boundingBox?.width,
+        'bbox_height': boundingBox?.height,
         'source': source,
         'captured_at': date,
       });
@@ -198,18 +434,26 @@ class DatabaseService {
     return db.transaction((txn) async {
       final rows = await txn.query(
         'detections',
-        columns: ['image_path'],
+        columns: ['image_path', 'plate_crop_path'],
         where: 'plate_id = ?',
         whereArgs: [plateId],
       );
 
-      final imagePaths = rows
-          .map((row) => row['image_path'] as String)
-          .toList();
+      final imagePaths = <String>{};
+      for (final row in rows) {
+        final originalPath = row['image_path'] as String?;
+        final cropPath = row['plate_crop_path'] as String?;
+        if (originalPath != null && originalPath.isNotEmpty) {
+          imagePaths.add(originalPath);
+        }
+        if (cropPath != null && cropPath.isNotEmpty) {
+          imagePaths.add(cropPath);
+        }
+      }
 
       await txn.delete('plates', where: 'id = ?', whereArgs: [plateId]);
 
-      return imagePaths;
+      return imagePaths.toList(growable: false);
     });
   }
 }

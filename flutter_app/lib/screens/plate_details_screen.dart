@@ -6,6 +6,7 @@ import '../models/detection.dart';
 import '../models/plate.dart';
 import '../services/database_service.dart';
 import '../services/plate_repository.dart';
+import 'detection_photo_screen.dart';
 
 class PlateDetailsScreen extends StatefulWidget {
   const PlateDetailsScreen({super.key, required this.plate});
@@ -142,8 +143,20 @@ class _PlateDetailsScreenState extends State<PlateDetailsScreen> {
     );
   }
 
+  void _openDetectionPhoto(Detection detection) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            DetectionPhotoScreen(plate: widget.plate, detection: detection),
+      ),
+    );
+  }
+
   Widget _buildDetectionCard(Detection detection) {
+   
     final imageFile = File(detection.imagePath);
+    final cropPath = detection.plateCropPath;
+    final cropFile = cropPath == null ? null : File(cropPath);
 
     return Card(
       elevation: 0,
@@ -159,26 +172,70 @@ class _PlateDetailsScreenState extends State<PlateDetailsScreen> {
 
         child: Row(
           children: [
-            ClipRRect(
+            InkWell(
               borderRadius: BorderRadius.circular(10),
-
-              child: SizedBox(
-                width: 95,
-                height: 85,
-
-                child: imageFile.existsSync()
-                    ? Image.file(
-                        imageFile,
-                        fit: BoxFit.cover,
-
-                        errorBuilder: (_, error, stackTrace) {
-                          return const Icon(Icons.broken_image);
-                        },
-                      )
-                    : Container(
-                        color: Colors.grey.shade200,
-                        child: const Icon(Icons.image_not_supported_outlined),
+              onTap: imageFile.existsSync()
+                  ? () => _openDetectionPhoto(detection)
+                  : null,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 95,
+                  height: 85,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      imageFile.existsSync()
+                          ? Image.file(
+                              imageFile,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, error, stackTrace) {
+                                return const Icon(Icons.broken_image);
+                              },
+                            )
+                          : Container(
+                              color: Colors.grey.shade200,
+                              child: const Icon(
+                                Icons.image_not_supported_outlined,
+                              ),
+                            ),
+                      if (cropFile != null && cropFile.existsSync())
+                        Positioned(
+                          left: 4,
+                          bottom: 4,
+                          child: Container(
+                            width: 48,
+                            height: 25,
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: const Color(0xFF4ADE80),
+                              ),
+                            ),
+                            child: Image.file(cropFile, fit: BoxFit.contain),
+                          ),
+                        ),
+                      Positioned(
+                        right: 4,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Icon(
+                            Icons.zoom_in,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
                       ),
+                    ],
+                  ),
+                ),
               ),
             ),
 

@@ -39,7 +39,8 @@ class PlateDetector:
 
     def detect(
         self,
-        image: Union[str, Path, np.ndarray]
+        image: Union[str, Path, np.ndarray],
+        imgsz: int | None = None,
     ) -> list[dict]:
 
         # Carregar imagem
@@ -65,7 +66,7 @@ class PlateDetector:
         results = self.model.predict(
             source=original,
             conf=self.confidence,
-            imgsz=self.imgsz,
+            imgsz=imgsz or self.imgsz,
             verbose=False
         )
 
@@ -86,8 +87,17 @@ class PlateDetector:
             if x2 <= x1 or y2 <= y1:
                 continue
 
-            # Recortar placa na imagem original
-            crop = original[y1:y2, x1:x2].copy()
+            box_width = x2 - x1
+            box_height = y2 - y1
+            pad_x = max(2, int(box_width * 0.04))
+            pad_y = max(2, int(box_height * 0.10))
+
+            crop_x1 = max(0, x1 - pad_x)
+            crop_y1 = max(0, y1 - pad_y)
+            crop_x2 = min(width, x2 + pad_x)
+            crop_y2 = min(height, y2 + pad_y)
+
+            crop = original[crop_y1:crop_y2, crop_x1:crop_x2].copy()
 
             detections.append({
                 "coordinates": {

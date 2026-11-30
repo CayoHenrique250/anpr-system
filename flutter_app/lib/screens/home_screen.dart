@@ -11,10 +11,12 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.onOpenScanner,
     required this.onOpenWalkScan,
+    required this.onOpenPlates,
     required this.recognitionService,
   });
 
   final PlateRecognitionService recognitionService;
+  final VoidCallback onOpenPlates;
   final VoidCallback onOpenScanner;
   final VoidCallback onOpenWalkScan;
 
@@ -48,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
             imageFile: File(selectedImage.path),
             origin: 'Galeria',
             recognitionService: widget.recognitionService,
+            onOpenPlates: widget.onOpenPlates,
           ),
         ),
       );
